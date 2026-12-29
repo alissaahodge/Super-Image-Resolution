@@ -4,4 +4,6 @@ opencv-python-headless>=4.8,<5
 Pillow>=10,<12
 scikit-learn>=1.4,<2
 tensorflow>=2.16,<2.19
+# Keras 3.16 passes NumPy 2-only copy arguments; keep NumPy 1.x compatibility.
+keras>=3.5,<3.16
 scikit-image>=0.22,<1
