@@ -69,3 +69,11 @@ def test_degrade_returns_model_input_png():
     assert response.status_code == 200
     with Image.open(io.BytesIO(response.content)) as image:
         assert image.size == (80, 80)
+
+
+@pytest.mark.parametrize("endpoint", ["/api/enhance", "/api/degrade"])
+def test_rejects_decoded_pixel_limit(monkeypatch, endpoint):
+    monkeypatch.setattr(api_module, "MAX_PIXELS", 100)
+    response = client.post(endpoint, files={"file": ("valid.png", image_bytes(), "image/png")})
+    assert response.status_code == 413
+    assert "pixel limit" in response.json()["detail"]
