@@ -29,12 +29,12 @@ export default function App() {
   useEffect(() => () => { if (degraded) URL.revokeObjectURL(degraded) }, [degraded])
 
   function selectFile(next?: File) {
-    if (!next) return
+    if (!next || busy) return
     setError('')
     if (!ACCEPTED.includes(next.type)) { setError('Choose a JPEG, PNG, or WebP image.'); return }
     if (next.size > MAX_BYTES) { setError('Maximum image size is 10 MB.'); return }
-    setResult(previous => { if (previous) URL.revokeObjectURL(previous); return '' })
-    setDegraded(previous => { if (previous) URL.revokeObjectURL(previous); return '' })
+    setResult('')
+    setDegraded('')
     setFile(next)
     setSplit(50)
   }
@@ -56,8 +56,8 @@ export default function App() {
       }
       const blob = await response.blob()
       const degradedBlob = await degradedResponse.blob()
-      setDegraded(previous => { if (previous) URL.revokeObjectURL(previous); return URL.createObjectURL(degradedBlob) })
-      setResult(previous => { if (previous) URL.revokeObjectURL(previous); return URL.createObjectURL(blob) })
+      setDegraded(URL.createObjectURL(degradedBlob))
+      setResult(URL.createObjectURL(blob))
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Something went wrong.')
     } finally { setBusy(false) }
@@ -69,9 +69,9 @@ export default function App() {
       <section className="intro"><span className="eyebrow">A LITTLE DETAIL GOES A LONG WAY</span><h1>Bring the details <em>back.</em></h1><p>Explore neural image restoration with a real, benchmarked model. Upload a photo, enhance it, and compare the difference.</p></section>
       <div className="workspace">
         <section className="panel controls"><div className="panel-heading"><span className="step">01</span><h2>Your image</h2></div>
-          <input ref={inputRef} type="file" accept="image/png,image/jpeg,image/webp" className="sr-only" aria-label="Select image" onChange={event => selectFile(event.target.files?.[0])} />
-          <div className="dropzone" role="button" tabIndex={0} onClick={() => inputRef.current?.click()} onKeyDown={event => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); inputRef.current?.click() } }} onDragOver={event => event.preventDefault()} onDrop={event => { event.preventDefault(); selectFile(event.dataTransfer.files[0]) }}>
-            <span className="upload-icon">↑</span><strong>{file ? file.name : 'Drop your image here'}</strong><span>{file ? (file.size / 1024 / 1024).toFixed(2) + ' MB · Click to replace' : 'or click to browse your files'}</span><small>PNG, JPG or WebP · Up to 10 MB</small>
+          <input ref={inputRef} type="file" accept="image/png,image/jpeg,image/webp" className="sr-only" aria-label="Select image" disabled={busy} onChange={event => { selectFile(event.target.files?.[0]); event.target.value = '' }} />
+          <div className="dropzone" role="button" aria-disabled={busy} tabIndex={busy ? -1 : 0} onClick={() => { if (!busy) inputRef.current?.click() }} onKeyDown={event => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); if (!busy) inputRef.current?.click() } }} onDragOver={event => event.preventDefault()} onDrop={event => { event.preventDefault(); selectFile(event.dataTransfer.files[0]) }}>
+            <span className="upload-icon">↑</span><strong>{busy ? 'Processing your image' : file ? file.name : 'Drop your image here'}</strong><span>{file ? (file.size / 1024 / 1024).toFixed(2) + ' MB · Click to replace' : 'or click to browse your files'}</span><small>PNG, JPG or WebP · Up to 10 MB</small>
           </div>
           <div className="model"><span className="model-dot" /><div><strong>Residual restoration CNN</strong><small>{ready === null ? 'Checking model availability…' : ready ? 'Model ready for inference' : 'Model unavailable · See setup instructions'}</small></div></div>
           <button className="primary" disabled={!file || busy || ready !== true} onClick={enhance}>{busy ? 'Enhancing image…' : '✦ Enhance image'}</button>
