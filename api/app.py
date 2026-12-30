@@ -13,6 +13,7 @@ from PIL import Image, UnidentifiedImageError
 from resolution import IMAGE_SIZE, pixelate_image
 
 MAX_BYTES = 10 * 1024 * 1024
+MAX_PIXELS = 20_000_000
 MODEL_PATH = Path(os.environ.get("MODEL_PATH", "models/super_resolution.keras"))
 app = FastAPI(title="Image Restoration Studio", version="0.1.0")
 app.add_middleware(
@@ -29,6 +30,22 @@ def get_model():
     return keras.models.load_model(MODEL_PATH, compile=False)
 
 
+def decode_image(raw: bytes):
+    """Validate decoded dimensions before allocating full RGB pixels."""
+    try:
+        with Image.open(io.BytesIO(raw)) as source:
+            if source.width * source.height > MAX_PIXELS:
+                raise HTTPException(413, "Image exceeds the decoded pixel limit.")
+            source.verify()
+        with Image.open(io.BytesIO(raw)) as source:
+            image = source.convert("RGB").resize(IMAGE_SIZE)
+            return np.asarray(image, dtype=np.float32) / 255.0
+    except Image.DecompressionBombError as exc:
+        raise HTTPException(413, "Image exceeds the decoded pixel limit.") from exc
+    except (UnidentifiedImageError, OSError, ValueError) as exc:
+        raise HTTPException(422, "The file is not a valid image.") from exc
+
+
 @app.get("/api/health")
 def health():
     return {"status": "ok", "model_available": MODEL_PATH.is_file()}
@@ -41,14 +58,7 @@ async def enhance(file: UploadFile = File(...)):
     raw = await file.read(MAX_BYTES + 1)
     if len(raw) > MAX_BYTES:
         raise HTTPException(413, "Image exceeds the 10 MB upload limit.")
-    try:
-        with Image.open(io.BytesIO(raw)) as source:
-            source.verify()
-        with Image.open(io.BytesIO(raw)) as source:
-            image = source.convert("RGB").resize(IMAGE_SIZE)
-            rgb = np.asarray(image, dtype=np.float32) / 255.0
-    except (UnidentifiedImageError, OSError, ValueError):
-        raise HTTPException(422, "The file is not a valid image.")
+    rgb = decode_image(raw)
     if not MODEL_PATH.is_file():
         raise HTTPException(503, "No trained model found. Train a model and set MODEL_PATH.")
     try:
@@ -74,11 +84,8 @@ async def degrade(file: UploadFile = File(...)):
     raw = await file.read(MAX_BYTES + 1)
     if len(raw) > MAX_BYTES:
         raise HTTPException(413, "Image exceeds the 10 MB upload limit.")
+    rgb = decode_image(raw)
     try:
-        with Image.open(io.BytesIO(raw)) as source:
-            source.verify()
-        with Image.open(io.BytesIO(raw)) as source:
-            rgb = np.asarray(source.convert("RGB").resize(IMAGE_SIZE), dtype=np.float32) / 255.0
         degraded = pixelate_image(rgb)
         output = Image.fromarray(np.rint(np.clip(degraded, 0, 1) * 255).astype(np.uint8), "RGB")
         buffer = io.BytesIO()
